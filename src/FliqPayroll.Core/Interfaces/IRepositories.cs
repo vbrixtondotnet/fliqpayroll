@@ -90,6 +90,8 @@ public interface IShiftRepository
     /// <summary>Makes <paramref name="employeeIds"/> the complete roster of the shift; returns null if the shift does not exist.</summary>
     Task<ShiftDto?> SetEmployeesAsync(int shiftId, IReadOnlyCollection<int> employeeIds, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ShiftEmployeeDto>> GetAssignableEmployeesAsync(CancellationToken cancellationToken = default);
+    /// <summary>Sets (or clears, when both are null) an employee's own working hours. False when the employee does not exist.</summary>
+    Task<bool> SetEmployeeScheduleAsync(int employeeId, TimeSpan? startTime, TimeSpan? endTime, CancellationToken cancellationToken = default);
 }
 
 public interface ILeaveRepository
@@ -120,6 +122,11 @@ public interface IPayrollPeriodRepository
     Task<PayrollChangeRequestDto> ApproveChangeAsync(int changeRequestId, string reviewer, string? note, CancellationToken cancellationToken = default);
     /// <summary>Rejects a pending change request, leaving the live payroll record untouched.</summary>
     Task<PayrollChangeRequestDto> RejectChangeAsync(int changeRequestId, string reviewer, string? note, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Writes recalculated rows straight to the saved payroll (no approval), logging each changed row in the audit trail.
+    /// Refused while the period still has edits waiting for approval.
+    /// </summary>
+    Task<PayrollRecalculationResultDto> ApplyRecalculationAsync(SavePayrollPeriodRequestDto request, CancellationToken cancellationToken = default);
 }
 
 

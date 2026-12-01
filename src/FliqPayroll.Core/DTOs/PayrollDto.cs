@@ -10,6 +10,8 @@ public class PayrollDto
     public string? Position { get; set; }
     /// <summary>Employee's current shift name (display only, not persisted).</summary>
     public string? ShiftName { get; set; }
+    /// <summary>Employee's current department (display/export only, not persisted with the payroll).</summary>
+    public string? Department { get; set; }
     /// <summary>Employee email address; populated when enriching payroll summary for payslip actions.</summary>
     public string? Email { get; set; }
     /// <summary>True when a payslip email has already been sent for this employee and period.</summary>
@@ -120,4 +122,13 @@ public class SavePayrollPeriodResultDto
     public int SubmittedForApprovalCount { get; set; }
     /// <summary>True when this save is the first pending change since the period was last fully reviewed, so Finance Officers must be emailed.</summary>
     public bool NotifyApprovers { get; set; }
+}
+
+/// <summary>Outcome of re-running the payroll calculation for a saved period.</summary>
+public class PayrollRecalculationResultDto
+{
+    public int PayrollPeriodId { get; set; }
+    /// <summary>Saved rows whose values changed and were updated.</summary>
+    public int UpdatedCount { get; set; }
+    public int UnchangedCount { get; set; }
 }

@@ -258,6 +258,12 @@ namespace FliqPayroll.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<TimeSpan?>("CustomShiftEnd")
+                        .HasColumnType("time");
+
+                    b.Property<TimeSpan?>("CustomShiftStart")
+                        .HasColumnType("time");
+
                     b.Property<DateTime?>("DateOfBirth")
                         .HasColumnType("datetime2");
 

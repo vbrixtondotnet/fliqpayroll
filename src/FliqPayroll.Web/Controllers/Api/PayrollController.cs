@@ -173,6 +173,59 @@ public class PayrollApiController : ControllerBase
         }
     }
 
+    /// <summary>Freshly calculated rows for a saved period (manual deductions/adjustments kept). Nothing is saved yet.</summary>
+    [HttpGet("recalculate")]
+    public async Task<ActionResult<ApiResult<PayrollByDateRangeDto>>> GetRecalculated(
+        [FromQuery] string? fromDate,
+        [FromQuery] string? toDate,
+        CancellationToken cancellationToken)
+    {
+        if (!PhilippineTime.TryParseCalendarDate(fromDate, out var parsedFrom) ||
+            !PhilippineTime.TryParseCalendarDate(toDate, out var parsedTo))
+        {
+            return BadRequest(ApiResult<PayrollByDateRangeDto>.Fail("Invalid date format. Use YYYY-MM-DD."));
+        }
+
+        try
+        {
+            var result = await _payrollService.GetRecalculatedAsync(
+                AttendanceDateHelper.ToCalendarDate(parsedFrom),
+                AttendanceDateHelper.ToCalendarDate(parsedTo),
+                cancellationToken);
+            return Ok(ApiResult<PayrollByDateRangeDto>.Ok(result));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return BadRequest(ApiResult<PayrollByDateRangeDto>.Fail(ex.Message));
+        }
+    }
+
+    /// <summary>Writes recalculated rows straight to the saved payroll (no approval step).</summary>
+    [HttpPost("recalculate")]
+    public async Task<ActionResult<ApiResult<PayrollRecalculationResultDto>>> ApplyRecalculation(
+        [FromBody] SavePayrollPeriodRequestDto? request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            return BadRequest(ApiResult<PayrollRecalculationResultDto>.Fail("Request body is required."));
+        }
+
+        try
+        {
+            request.RequestedBy = User.Identity?.Name ?? "Anonymous";
+            var result = await _payrollService.ApplyRecalculationAsync(request, cancellationToken);
+            var message = result.UpdatedCount == 0
+                ? "Payroll recalculated. Nothing changed."
+                : $"Payroll recalculated: {result.UpdatedCount} row(s) updated.";
+            return Ok(ApiResult<PayrollRecalculationResultDto>.Ok(result, message));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return BadRequest(ApiResult<PayrollRecalculationResultDto>.Fail(ex.Message));
+        }
+    }
+
     [HttpGet("export/excel")]
     public Task<IActionResult> ExportExcel(
         [FromQuery] string? from,

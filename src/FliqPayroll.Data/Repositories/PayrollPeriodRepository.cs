@@ -305,6 +305,71 @@ public class PayrollPeriodRepository : IPayrollPeriodRepository
             .ToList();
     }
 
+    public async Task<PayrollRecalculationResultDto> ApplyRecalculationAsync(
+        SavePayrollPeriodRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var startDate = PhilippineTime.ForDateStorage(request.FromDate);
+        var endDate = PhilippineTime.ForDateStorage(request.ToDate);
+        var user = string.IsNullOrWhiteSpace(request.RequestedBy) ? "Anonymous" : request.RequestedBy.Trim();
+
+        var period = await _context.PayrollPeriods
+            .Include(p => p.PayrollRecords)
+            .FirstOrDefaultAsync(p => p.StartDate == startDate && p.EndDate == endDate, cancellationToken)
+            ?? throw new InvalidOperationException("This payroll period has not been saved yet. Generate it first.");
+
+        var pending = await CountPendingAsync(period.Id, cancellationToken);
+        if (pending > 0)
+        {
+            throw new InvalidOperationException(
+                $"{pending} row(s) in this payroll are waiting for approval. Approve or reject them before recalculating.");
+        }
+
+        var liveByEmployee = period.PayrollRecords.ToDictionary(r => r.EmployeeId);
+        var now = DateTime.UtcNow;
+        var result = new PayrollRecalculationResultDto { PayrollPeriodId = period.Id };
+
+        foreach (var record in request.Records)
+        {
+            if (!liveByEmployee.TryGetValue(record.EmployeeId, out var live))
+            {
+                // Recalculation refreshes the payroll as generated; it never adds people (e.g. later hires).
+                continue;
+            }
+
+            var changes = PayrollChangeDetector.Compare(live, record);
+            if (changes.Count == 0)
+            {
+                result.UnchangedCount++;
+                continue;
+            }
+
+            PayrollChangeDetector.Apply(live, record);
+
+            // Applied directly, but still recorded so the audit trail shows what the recalculation changed.
+            _context.PayrollChangeRequests.Add(new PayrollChangeRequest
+            {
+                PayrollPeriod = period,
+                EmployeeId = live.EmployeeId,
+                EmployeeCode = live.EmployeeCode,
+                EmployeeName = live.EmployeeName,
+                Status = PayrollChangeStatus.Approved,
+                ProposedJson = JsonSerializer.Serialize(record),
+                ChangesJson = JsonSerializer.Serialize(changes),
+                RequestedBy = user,
+                RequestedAt = now,
+                ReviewedBy = user,
+                ReviewedAt = now,
+                ReviewNote = "Recalculated from attendance, holidays, leaves and shifts (applied directly)."
+            });
+            result.UpdatedCount++;
+        }
+
+        period.UpdatedAt = now;
+        await _context.SaveChangesAsync(cancellationToken);
+        return result;
+    }
+
     private async Task<PayrollChangeRequest> LoadPendingRequestAsync(int id, CancellationToken cancellationToken)
     {
         var request = await _context.PayrollChangeRequests

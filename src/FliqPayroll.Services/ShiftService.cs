@@ -57,6 +57,38 @@ public class ShiftService : IShiftService
         return _shiftRepository.SetEmployeesAsync(shiftId, (dto.EmployeeIds ?? new()).Distinct().ToList(), cancellationToken);
     }
 
+    public async Task<bool> SetEmployeeScheduleAsync(
+        int employeeId,
+        SetEmployeeScheduleDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        Guard.AgainstNull(dto, nameof(dto));
+
+        var hasStart = !string.IsNullOrWhiteSpace(dto.StartTime);
+        var hasEnd = !string.IsNullOrWhiteSpace(dto.EndTime);
+
+        if (!hasStart && !hasEnd)
+        {
+            // Back to the shift's own hours.
+            return await _shiftRepository.SetEmployeeScheduleAsync(employeeId, null, null, cancellationToken);
+        }
+
+        if (hasStart != hasEnd)
+        {
+            throw new ArgumentException("Enter both a start time and an end time, or clear both to use the shift's hours.");
+        }
+
+        var start = ParseTime(dto.StartTime, "Start time");
+        var end = ParseTime(dto.EndTime, "End time");
+
+        if (start == end)
+        {
+            throw new ArgumentException("Start time and end time cannot be the same.");
+        }
+
+        return await _shiftRepository.SetEmployeeScheduleAsync(employeeId, start, end, cancellationToken);
+    }
+
     private static TimeSpan ParseTime(string? value, string label)
     {
         if (!TimeSpan.TryParseExact(value?.Trim(), @"hh\:mm", CultureInfo.InvariantCulture, out var time))

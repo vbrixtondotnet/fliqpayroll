@@ -45,6 +45,12 @@ public class Employee
     public decimal PagIbigLoan { get; set; }
     public int? ShiftId { get; set; }
     public Shift? Shift { get; set; }
+    /// <summary>
+    /// Employee-specific working hours. When both are set they replace the assigned shift's start/end for late,
+    /// undertime and overtime. Cleared whenever the employee moves to another shift.
+    /// </summary>
+    public TimeSpan? CustomShiftStart { get; set; }
+    public TimeSpan? CustomShiftEnd { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAt { get; set; }

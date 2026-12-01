@@ -52,6 +52,35 @@ public class ShiftsApiController : ControllerBase
         }
     }
 
+    /// <summary>Sets an employee's own working hours (both empty = use the shift's hours again).</summary>
+    [HttpPut("employees/{employeeId:int}/schedule")]
+    public async Task<ActionResult<ApiResult<bool>>> SetEmployeeSchedule(
+        int employeeId,
+        [FromBody] SetEmployeeScheduleDto dto,
+        CancellationToken cancellationToken)
+    {
+        if (dto is null)
+        {
+            return BadRequest(ApiResult<bool>.Fail("Request body is required."));
+        }
+
+        try
+        {
+            var found = await _shiftService.SetEmployeeScheduleAsync(employeeId, dto, cancellationToken);
+            if (!found)
+            {
+                return NotFound(ApiResult<bool>.Fail("Employee not found."));
+            }
+
+            var cleared = string.IsNullOrWhiteSpace(dto.StartTime) && string.IsNullOrWhiteSpace(dto.EndTime);
+            return Ok(ApiResult<bool>.Ok(true, cleared ? "Employee now follows the shift's hours." : "Employee hours saved."));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiResult<bool>.Fail(ex.Message));
+        }
+    }
+
     [HttpPut("{id:int}/employees")]
     public async Task<ActionResult<ApiResult<ShiftDto>>> SetEmployees(int id, [FromBody] AssignShiftEmployeesDto dto, CancellationToken cancellationToken)
     {

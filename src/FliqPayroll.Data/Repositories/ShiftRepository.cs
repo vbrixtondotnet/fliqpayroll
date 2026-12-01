@@ -75,11 +75,13 @@ public class ShiftRepository : IShiftRepository
             if (shouldBeInShift && employee.ShiftId != shiftId)
             {
                 employee.ShiftId = shiftId;
+                ClearCustomHours(employee);
                 employee.UpdatedAt = now;
             }
             else if (!shouldBeInShift && employee.ShiftId == shiftId)
             {
                 employee.ShiftId = null;
+                ClearCustomHours(employee);
                 employee.UpdatedAt = now;
             }
         }
@@ -97,6 +99,32 @@ public class ShiftRepository : IShiftRepository
             .ToListAsync(cancellationToken);
 
         return employees.Select(MapEmployee).ToList();
+    }
+
+    public async Task<bool> SetEmployeeScheduleAsync(
+        int employeeId,
+        TimeSpan? startTime,
+        TimeSpan? endTime,
+        CancellationToken cancellationToken = default)
+    {
+        var employee = await _context.Employees.FirstOrDefaultAsync(e => e.Id == employeeId, cancellationToken);
+        if (employee is null)
+        {
+            return false;
+        }
+
+        employee.CustomShiftStart = startTime;
+        employee.CustomShiftEnd = endTime;
+        employee.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    // Moving shifts drops personal hours: hours set for the Day Shift must not silently apply to the Night Shift.
+    private static void ClearCustomHours(Employee employee)
+    {
+        employee.CustomShiftStart = null;
+        employee.CustomShiftEnd = null;
     }
 
     private static ShiftDto MapToDto(Shift shift) => new()
@@ -118,6 +146,8 @@ public class ShiftRepository : IShiftRepository
         FullName = $"{e.LastName}, {e.FirstName}",
         Department = e.Department,
         Position = e.Position,
-        ShiftId = e.ShiftId
+        ShiftId = e.ShiftId,
+        CustomStartTime = e.CustomShiftStart?.ToString(@"hh\:mm"),
+        CustomEndTime = e.CustomShiftEnd?.ToString(@"hh\:mm")
     };
 }

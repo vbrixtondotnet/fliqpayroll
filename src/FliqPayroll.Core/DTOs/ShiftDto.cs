@@ -8,6 +8,17 @@ public class ShiftEmployeeDto
     public string? Department { get; set; }
     public string? Position { get; set; }
     public int? ShiftId { get; set; }
+    /// <summary>Employee-specific start time ("HH:mm") overriding the shift's; null when the shift hours apply.</summary>
+    public string? CustomStartTime { get; set; }
+    /// <summary>Employee-specific end time ("HH:mm") overriding the shift's; null when the shift hours apply.</summary>
+    public string? CustomEndTime { get; set; }
+}
+
+/// <summary>Both empty = go back to the shift's hours.</summary>
+public class SetEmployeeScheduleDto
+{
+    public string? StartTime { get; set; }
+    public string? EndTime { get; set; }
 }
 
 public class ShiftDto

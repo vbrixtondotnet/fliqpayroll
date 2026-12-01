@@ -100,6 +100,86 @@ public class PayrollService : IPayrollService
         };
     }
 
+    public async Task<PayrollByDateRangeDto> GetRecalculatedAsync(
+        DateTime fromDate,
+        DateTime toDate,
+        CancellationToken cancellationToken = default)
+    {
+        var saved = await _payrollPeriodRepository.GetSavedByDateRangeAsync(fromDate, toDate, cancellationToken);
+        if (saved?.PayrollPeriodId is not int periodId)
+        {
+            throw new InvalidOperationException("This payroll period has not been saved yet. Generate it first.");
+        }
+
+        if (saved.PendingApprovalCount > 0)
+        {
+            throw new InvalidOperationException(
+                $"{saved.PendingApprovalCount} row(s) in this payroll are waiting for approval. Approve or reject them before recalculating.");
+        }
+
+        var period = PayrollPeriodHelper.CreateRange(fromDate, toDate);
+        var savedByEmployee = saved.Records.ToDictionary(r => r.EmployeeId);
+
+        // Only the employees already in this payroll are refreshed; later hires are not pulled into a past period.
+        var computed = (await ComputePayrollForPeriodAsync(period, employeeId: null, cancellationToken))
+            .Where(r => savedByEmployee.ContainsKey(r.EmployeeId))
+            .ToList();
+
+        foreach (var row in computed)
+        {
+            var live = savedByEmployee[row.EmployeeId];
+
+            // Recalculation refreshes everything derived from attendance, holidays, leaves and shifts.
+            // Amounts people type in by hand are kept.
+            row.SssDeduction = live.SssDeduction;
+            row.PhilHealthDeduction = live.PhilHealthDeduction;
+            row.PagIbigDeduction = live.PagIbigDeduction;
+            row.SssLoanDeduction = live.SssLoanDeduction;
+            row.SssCalamityDeduction = live.SssCalamityDeduction;
+            row.PagIbigLoanDeduction = live.PagIbigLoanDeduction;
+            row.ToAdd = live.ToAdd;
+            row.ToDeduct = live.ToDeduct;
+            row.PayslipEmailSentAt = live.PayslipEmailSentAt;
+        }
+
+        return new PayrollByDateRangeDto
+        {
+            PayrollPeriodId = periodId,
+            FromDate = period.StartDate,
+            ToDate = period.EndDate,
+            PeriodName = saved.PeriodName,
+            Records = computed
+        };
+    }
+
+    public async Task<PayrollRecalculationResultDto> ApplyRecalculationAsync(
+        SavePayrollPeriodRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        Guard.AgainstNull(request, nameof(request));
+
+        if (request.Records is null || request.Records.Count == 0)
+        {
+            throw new ArgumentException("There are no payroll rows to recalculate.");
+        }
+
+        if (request.Records.Any(r => r.EmployeeId <= 0))
+        {
+            throw new ArgumentException("Each payroll row must include a valid employee.");
+        }
+
+        return await _payrollPeriodRepository.ApplyRecalculationAsync(
+            new SavePayrollPeriodRequestDto
+            {
+                FromDate = PhilippineTime.ToPhilippineDate(request.FromDate),
+                ToDate = PhilippineTime.ToPhilippineDate(request.ToDate),
+                PeriodName = request.PeriodName,
+                Records = request.Records,
+                RequestedBy = request.RequestedBy
+            },
+            cancellationToken);
+    }
+
     public Task<IReadOnlyList<PayrollChangeRequestDto>> GetChangeRequestsAsync(
         int payrollPeriodId,
         bool pendingOnly = false,
@@ -349,6 +429,16 @@ public class PayrollService : IPayrollService
             toDate,
             cancellationToken);
 
-        return saved ?? await GetByDateRangeAsync(fromDate, toDate, cancellationToken);
+        var data = saved ?? await GetByDateRangeAsync(fromDate, toDate, cancellationToken);
+
+        // Department is not stored with the payroll; the export shows each employee's current department.
+        var employees = await _employeeRepository.GetAllAsync(cancellationToken: cancellationToken);
+        var departmentById = employees.ToDictionary(e => e.Id, e => e.Department);
+        foreach (var record in data.Records)
+        {
+            record.Department = departmentById.GetValueOrDefault(record.EmployeeId);
+        }
+
+        return data;
     }
 }

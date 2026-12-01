@@ -15,6 +15,7 @@ internal static class PayrollExportBuilder
     [
         Text("Employee Code", r => r.EmployeeCode, 1.2f),
         Text("Full Name", r => r.EmployeeName, 2.2f),
+        Text("Department", r => r.Department ?? string.Empty, 1.5f),
         Text("Salary Type", r => r.SalaryType.ToString(), 1.2f),
         Money("Salary - Monthly", r => r.MonthlySalary),
         Money("Salary - Bi-Monthly", r => r.BiMonthlySalary),

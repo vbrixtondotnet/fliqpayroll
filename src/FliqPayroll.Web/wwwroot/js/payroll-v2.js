@@ -5,6 +5,7 @@
         getByDateRange: "/api/payroll/getByDateRange",
         defaultPeriod: "/api/payroll/defaultPeriod",
         savePeriod: "/api/payroll/savePeriod",
+        recalculate: "/api/payroll/recalculate",
         employees: "/api/employees",
         auditTrail: function (periodId) {
             return "/api/payroll-approvals/period/" + periodId;
@@ -843,7 +844,8 @@
             .removeClass("d-none alert-warning")
             .addClass("alert-light")
             .text(isSaved
-                ? "Showing the saved payroll for " + periodName + ". Changes you make are saved automatically and need Finance Officer approval."
+                ? "Showing the saved payroll for " + periodName + ". Changes you make are saved automatically and need Finance Officer approval. " +
+                  "Use Recalculate after adding leaves, holidays or changing shift hours."
                 : "Showing calculated payroll for " + periodName + ".");
     }
 
@@ -1277,7 +1279,7 @@
                 currentPeriodId = response.Data.PayrollPeriodId || null;
                 clearTimeout(autoSaveTimer);
                 $("#payroll-v2-autosave-status").addClass("d-none").text("");
-                $("#payroll-v2-audit-btn").toggleClass("d-none", !currentPeriodId);
+                $("#payroll-v2-audit-btn, #payroll-v2-recalc-btn").toggleClass("d-none", !currentPeriodId);
                 $("#payroll-v2-period-label").text(periodName);
                 updatePeriodInfo(periodName, !!currentPeriodId);
                 allPayrollRecords = response.Data.Records || [];
@@ -1546,6 +1548,75 @@
         $("#payroll-v2-approve-btn").on("click", function () { submitReview(true); });
         $("#payroll-v2-reject-btn").on("click", function () { submitReview(false); });
         $("#payroll-v2-audit-btn").on("click", openAuditModal);
+        $("#payroll-v2-recalc-btn").on("click", recalculatePayroll);
+    }
+
+    // Re-runs the calculation for a saved period (attendance, holidays, leaves, shift hours) and writes the result
+    // straight to the saved payroll. Manually entered deductions and adjustments are kept by the server.
+    function recalculatePayroll() {
+        if (!currentPeriodId) {
+            return;
+        }
+
+        if ($("#payroll-v2-body tr.payroll-v2-row-pending").length > 0) {
+            showError("Some rows have changes waiting for approval or still saving. Approve or reject them before recalculating.");
+            return;
+        }
+
+        if (!window.confirm(
+            "Recalculate " + (currentPeriodName || "this payroll") + " from the latest attendance, holidays, leaves and shift hours?\n\n" +
+            "SSS, PhilHealth, Pag-IBIG, loans, To Add and To Deduct are kept. Any other manual edits are replaced. " +
+            "Changes are saved immediately.")) {
+            return;
+        }
+
+        clearTimeout(autoSaveTimer);
+        var range = getDateRange();
+        var $button = $("#payroll-v2-recalc-btn").prop("disabled", true).text("Recalculating...");
+
+        function done() {
+            $button.prop("disabled", false).text("Recalculate");
+        }
+
+        $.getJSON(api.recalculate, range)
+            .done(function (response) {
+                if (!response || !response.Success) {
+                    showError((response && response.Message) || "Unable to recalculate payroll.");
+                    done();
+                    return;
+                }
+
+                // Render the fresh figures so the page's own row formulas produce the totals that get saved.
+                allPayrollRecords = response.Data.Records || [];
+                renderRows(allPayrollRecords);
+                var payload = collectTablePayload();
+
+                $.ajax({
+                    url: api.recalculate,
+                    method: "POST",
+                    contentType: "application/json",
+                    data: JSON.stringify(payload)
+                })
+                    .done(function (saveResponse) {
+                        if (!saveResponse || !saveResponse.Success) {
+                            showError((saveResponse && saveResponse.Message) || "Unable to save the recalculated payroll.");
+                            loadPayroll(true);
+                            return;
+                        }
+
+                        showSaveSuccess(saveResponse.Message || "Payroll recalculated.");
+                        loadPayroll(true);
+                    })
+                    .fail(function (xhr) {
+                        showError(getAjaxErrorMessage(xhr, "Unable to save the recalculated payroll."));
+                        loadPayroll(true);
+                    })
+                    .always(done);
+            })
+            .fail(function (xhr) {
+                showError(getAjaxErrorMessage(xhr, "Unable to recalculate payroll."));
+                done();
+            });
     }
 
     function bindPeriodControls() {

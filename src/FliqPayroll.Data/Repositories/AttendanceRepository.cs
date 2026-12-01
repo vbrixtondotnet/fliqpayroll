@@ -371,25 +371,26 @@ public class AttendanceRepository : IAttendanceRepository
         var defaultSchedule = await LoadDefaultScheduleAsync(cancellationToken);
         var employees = await _context.Employees
             .AsNoTracking()
-            .Select(e => new { e.Id, e.Shift })
+            .Select(e => new { e.Id, e.Shift, e.CustomShiftStart, e.CustomShiftEnd })
             .ToListAsync(cancellationToken);
 
         return employees.ToDictionary(
             e => e.Id,
-            e => e.Shift is null ? defaultSchedule : ToSchedule(e.Shift));
+            e => ResolveSchedule(e.Shift, e.CustomShiftStart, e.CustomShiftEnd, defaultSchedule));
     }
 
     public async Task<ShiftSchedule> GetScheduleForAttendanceAsync(int attendanceId, CancellationToken cancellationToken = default)
     {
-        var shift = await _context.AttendanceRecords
+        var owner = await _context.AttendanceRecords
             .AsNoTracking()
             .Where(a => a.Id == attendanceId)
-            .Select(a => a.Employee.Shift)
+            .Select(a => new { a.Employee.Shift, a.Employee.CustomShiftStart, a.Employee.CustomShiftEnd })
             .FirstOrDefaultAsync(cancellationToken);
 
-        return shift is null
-            ? await LoadDefaultScheduleAsync(cancellationToken)
-            : ToSchedule(shift);
+        var defaultSchedule = await LoadDefaultScheduleAsync(cancellationToken);
+        return owner is null
+            ? defaultSchedule
+            : ResolveSchedule(owner.Shift, owner.CustomShiftStart, owner.CustomShiftEnd, defaultSchedule);
     }
 
     /// <summary>The seeded Day Shift as currently configured; constants only if the row is missing.</summary>
@@ -404,9 +405,29 @@ public class AttendanceRepository : IAttendanceRepository
 
     private static ShiftSchedule ToSchedule(Shift shift) => new(shift.Name, shift.StartTime, shift.EndTime);
 
+    /// <summary>
+    /// The hours an employee is held to: their own hours when set, otherwise their shift's, otherwise the default
+    /// Day Shift. The shift name is kept so labels (Day/Night) stay meaningful.
+    /// </summary>
+    private static ShiftSchedule ResolveSchedule(
+        Shift? shift,
+        TimeSpan? customStart,
+        TimeSpan? customEnd,
+        ShiftSchedule defaultSchedule)
+    {
+        var schedule = shift is null ? defaultSchedule : ToSchedule(shift);
+        return customStart is TimeSpan start && customEnd is TimeSpan end && start != end
+            ? schedule with { Start = start, End = end }
+            : schedule;
+    }
+
     private static AttendanceDto MapToDto(AttendanceRecord entity, ShiftSchedule defaultSchedule)
     {
-        var shift = entity.Employee.Shift is { } assigned ? ToSchedule(assigned) : defaultSchedule;
+        var shift = ResolveSchedule(
+            entity.Employee.Shift,
+            entity.Employee.CustomShiftStart,
+            entity.Employee.CustomShiftEnd,
+            defaultSchedule);
         var timeIn = entity.TimeIn;
         var timeOut = entity.TimeOut;
         var isNextDayTimeOut = AttendancePolicyProcessor.IsNextDayTimeOut(timeIn, timeOut);

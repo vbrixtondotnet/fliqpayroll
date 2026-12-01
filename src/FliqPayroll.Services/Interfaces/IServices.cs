@@ -78,6 +78,11 @@ public interface IPayrollService
 
     Task<PayrollChangeRequestDto> RejectChangeAsync(int changeRequestId, string reviewer, string? note, CancellationToken cancellationToken = default);
 
+    /// <summary>Freshly calculated rows for a saved period, keeping the manually entered deductions and adjustments.</summary>
+    Task<PayrollByDateRangeDto> GetRecalculatedAsync(DateTime fromDate, DateTime toDate, CancellationToken cancellationToken = default);
+
+    Task<PayrollRecalculationResultDto> ApplyRecalculationAsync(SavePayrollPeriodRequestDto request, CancellationToken cancellationToken = default);
+
     Task<byte[]> ExportExcelAsync(DateTime fromDate, DateTime toDate, CancellationToken cancellationToken = default);
 
     Task<byte[]> ExportCsvAsync(DateTime fromDate, DateTime toDate, CancellationToken cancellationToken = default);
@@ -146,6 +151,7 @@ public interface IShiftService
     Task<ShiftDto?> UpdateAsync(int shiftId, UpdateShiftDto dto, CancellationToken cancellationToken = default);
     Task<ShiftDto?> SetEmployeesAsync(int shiftId, AssignShiftEmployeesDto dto, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ShiftEmployeeDto>> GetAssignableEmployeesAsync(CancellationToken cancellationToken = default);
+    Task<bool> SetEmployeeScheduleAsync(int employeeId, SetEmployeeScheduleDto dto, CancellationToken cancellationToken = default);
 }
 
 public interface ILeaveService

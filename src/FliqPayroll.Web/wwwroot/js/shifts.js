@@ -5,7 +5,8 @@
         getAll: "/api/shifts/getAll",
         employees: "/api/shifts/employees",
         update: function (id) { return "/api/shifts/update/" + id; },
-        setEmployees: function (id) { return "/api/shifts/" + id + "/employees"; }
+        setEmployees: function (id) { return "/api/shifts/" + id + "/employees"; },
+        setHours: function (employeeId) { return "/api/shifts/employees/" + employeeId + "/schedule"; }
     };
 
     let shifts = [];
@@ -13,6 +14,7 @@
     let activeShiftId = null;
     let editModal;
     let assignModal;
+    let hoursModal;
 
     function esc(value) {
         return $("<div>").text(value == null ? "" : String(value)).html();
@@ -36,8 +38,21 @@
     }
 
     function timeRange(shift) {
-        const overnight = shift.EndTime <= shift.StartTime;
-        return formatTime(shift.StartTime) + " – " + formatTime(shift.EndTime) + (overnight ? " (next day)" : "");
+        return rangeText(shift.StartTime, shift.EndTime);
+    }
+
+    function rangeText(start, end) {
+        const overnight = end <= start;
+        return formatTime(start) + " – " + formatTime(end) + (overnight ? " (next day)" : "");
+    }
+
+    // Hours the employee is actually held to: their own hours when set, otherwise the shift's.
+    function hoursCell(shift, e) {
+        if (e.CustomStartTime && e.CustomEndTime) {
+            return '<span class="badge text-bg-info">' + esc(rangeText(e.CustomStartTime, e.CustomEndTime)) + "</span>" +
+                ' <small class="text-muted">own hours</small>';
+        }
+        return '<span class="text-muted">' + esc(timeRange(shift)) + "</span>";
     }
 
     function findShift(id) {
@@ -71,14 +86,18 @@
                     "<td>" + esc(e.FullName) + "</td>" +
                     "<td>" + esc(e.Department || "—") + "</td>" +
                     "<td>" + esc(e.Position || "—") + "</td>" +
-                    '<td class="text-end"><button type="button" class="btn btn-outline-danger btn-sm shift-remove" data-shift-id="' + shift.Id +
+                    "<td>" + hoursCell(shift, e) + "</td>" +
+                    '<td class="text-end text-nowrap">' +
+                    '<button type="button" class="btn btn-outline-secondary btn-sm me-1 shift-hours" data-shift-id="' + shift.Id +
+                    '" data-employee-id="' + e.Id + '">Edit hours</button>' +
+                    '<button type="button" class="btn btn-outline-danger btn-sm shift-remove" data-shift-id="' + shift.Id +
                     '" data-employee-id="' + e.Id + '">Remove</button></td>' +
                     "</tr>";
             }).join("");
 
             const table = shift.Employees.length
                 ? '<div class="table-responsive"><table class="table table-hover align-middle mb-0">' +
-                  "<thead><tr><th>Code</th><th>Employee</th><th>Department</th><th>Position</th><th></th></tr></thead>" +
+                  "<thead><tr><th>Code</th><th>Employee</th><th>Department</th><th>Position</th><th>Hours</th><th></th></tr></thead>" +
                   "<tbody>" + rows + "</tbody></table></div>"
                 : '<div class="text-muted py-4 text-center">No employees assigned to this shift yet.</div>';
 
@@ -227,6 +246,56 @@
             });
     }
 
+    // ---- Employee-specific hours ----
+    function openHours(shiftId, employeeId) {
+        const shift = findShift(shiftId);
+        const emp = shift && shift.Employees.find(function (e) { return e.Id === employeeId; });
+        if (!emp) { return; }
+
+        const hasOwn = !!(emp.CustomStartTime && emp.CustomEndTime);
+        $("#shift-hours-employee-id").val(employeeId);
+        $("#shift-hours-shift-id").val(shiftId);
+        $("#shift-hours-title").text("Working Hours – " + emp.FullName);
+        $("#shift-hours-help").text(hasOwn
+            ? "This employee has their own hours. " + shift.Name + " is " + timeRange(shift) + "."
+            : "This employee follows " + shift.Name + " (" + timeRange(shift) + "). Set different hours for them only.");
+        $("#shift-hours-start").val(hasOwn ? emp.CustomStartTime : shift.StartTime);
+        $("#shift-hours-end").val(hasOwn ? emp.CustomEndTime : shift.EndTime);
+        $("#shift-hours-reset").prop("disabled", !hasOwn);
+        hoursModal.show();
+    }
+
+    function saveHours(useShiftHours) {
+        const employeeId = Number($("#shift-hours-employee-id").val());
+        const shiftId = Number($("#shift-hours-shift-id").val());
+        const shift = findShift(shiftId);
+        let start = useShiftHours ? "" : $("#shift-hours-start").val();
+        let end = useShiftHours ? "" : $("#shift-hours-end").val();
+
+        if (!useShiftHours) {
+            if (!start || !end) {
+                showError("Enter both a start time and an end time.");
+                return;
+            }
+            // Same as the shift: store nothing, so later changes to the shift still apply to this employee.
+            if (shift && start === shift.StartTime && end === shift.EndTime) {
+                start = "";
+                end = "";
+            }
+        }
+
+        putJson(api.setHours(employeeId), { StartTime: start, EndTime: end })
+            .done(function (res) {
+                if (!res.Success) { showError(res.Message || "Unable to save hours."); return; }
+                hoursModal.hide();
+                activeShiftId = shiftId;
+                load().done(function () { showSuccess(res.Message || "Employee hours saved."); });
+            })
+            .fail(function (xhr) {
+                showError(failMessage(xhr, "Unable to save hours."));
+            });
+    }
+
     function removeEmployee(shiftId, employeeId) {
         const shift = findShift(shiftId);
         if (!shift) { return; }
@@ -245,6 +314,7 @@
     $(function () {
         editModal = new bootstrap.Modal(document.getElementById("shift-edit-modal"));
         assignModal = new bootstrap.Modal(document.getElementById("shift-assign-modal"));
+        hoursModal = new bootstrap.Modal(document.getElementById("shift-hours-modal"));
 
         $("#shift-tabs").on("click", "[data-shift-id]", function () {
             activeShiftId = Number($(this).data("shift-id"));
@@ -252,6 +322,11 @@
         });
         $("#shift-tab-content").on("click", ".shift-edit", function () { openEdit(Number($(this).data("shift-id"))); });
         $("#shift-tab-content").on("click", ".shift-assign", function () { openAssign(Number($(this).data("shift-id"))); });
+        $("#shift-tab-content").on("click", ".shift-hours", function () {
+            openHours(Number($(this).data("shift-id")), Number($(this).data("employee-id")));
+        });
+        $("#shift-hours-save").on("click", function () { saveHours(false); });
+        $("#shift-hours-reset").on("click", function () { saveHours(true); });
         $("#shift-tab-content").on("click", ".shift-remove", function () {
             removeEmployee(Number($(this).data("shift-id")), Number($(this).data("employee-id")));
         });
